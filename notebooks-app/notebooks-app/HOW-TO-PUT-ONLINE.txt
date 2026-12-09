@@ -1,0 +1,12 @@
+NOTEBOOKS - putting it online (free)
+
+1. Go to app.netlify.com/drop and sign up (free, no card).
+2. Drag this whole folder (the one containing index.html) onto the page.
+3. Netlify gives you a web address. Open it on your phone, iPad and PC.
+4. Install it:
+   iPhone/iPad: open in Safari > Share > Add to Home Screen
+   Windows: open in Edge or Chrome > Install icon in the address bar
+   Android: open in Chrome > menu > Install app
+5. Open the app once while online. After that it works offline.
+
+Keep a copy of this folder. If you ever want a different host, upload the same folder there.
