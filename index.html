@@ -128,11 +128,11 @@ function seed(){
    N('Tokyo & Kyoto plan','<h1>Tokyo & Kyoto</h1><p>Ten days. Slow mornings, late dinners.</p><h2>Must do</h2><div class="todo"><input type="checkbox">&nbsp;Fushimi Inari at sunrise</div><div class="todo"><input type="checkbox">&nbsp;Tsukiji breakfast</div><div class="todo"><input type="checkbox">&nbsp;Day trip to Nara</div><blockquote>Buy a rail pass before you leave.</blockquote>',8)]},
   {id:uid(),name:'Reading',color:'#1dd1a1',notes:[
    N('Books to read','<ol><li>Piranesi</li><li>The Overstory</li><li>Braiding Sweetgrass</li></ol>',100)]}]}];
- return{nbs,nb:nbs[0].id,sec:nbs[0].secs[0].id,note:nbs[0].secs[0].notes[0].id};
+ return{nbs,pristine:true,nb:nbs[0].id,sec:nbs[0].secs[0].id,note:nbs[0].secs[0].notes[0].id};
 }
 let S=null;try{S=JSON.parse(localStorage.getItem('nbk1'))}catch(e){}
 if(!S||!S.nbs)S=seed();
-let timer;const save=()=>{try{localStorage.setItem('nbk1',JSON.stringify(S));if(window.schedSync)schedSync()}catch(e){modal('Storage is full – delete some photos',[],()=>{},null,'OK')}};
+let timer;const save=()=>{if(window.__ready)S.pristine=false;try{localStorage.setItem('nbk1',JSON.stringify(S));if(window.schedSync)schedSync()}catch(e){modal('Storage is full – delete some photos',[],()=>{},null,'OK')}};
 const nb=()=>S.nbs.find(n=>n.id===S.nb)||S.nbs[0];
 const sec=()=>nb().secs.find(s=>s.id===S.sec)||nb().secs[0];
 const note=()=>sec()&&sec().notes.find(n=>n.id===S.note);
@@ -168,12 +168,12 @@ function renderEd(){
  <div id="tb">${TB.map(t=>t==='|'?'<div class="sep"></div>':`<button onmousedown="event.preventDefault()" onclick="fmt('${t[1]}','${t[2]||''}')">${t[0]}</button>`).join('')}<div class="sep"></div>${['#ffe58a','#b8f2d0','#ffc9d9','#c7dcff'].map(c=>`<button class="sw" style="background:${c}" onmousedown="event.preventDefault()" onclick="document.execCommand('hiliteColor',false,'${c}')"></button>`).join('')}</div>
  <div id="scroll"><input id="title" placeholder="Title" value="${esc(n.title)}"><div id="meta"></div><div id="body" contenteditable="true"></div></div>`;
  $('#body').innerHTML=n.html;meta();
- $('#title').oninput=e=>{n.title=e.target.value;touch()};
- $('#body').oninput=()=>{n.html=$('#body').innerHTML;touch()};
- $('#body').onchange=e=>{if(e.target.type==='checkbox'){e.target.toggleAttribute('checked',e.target.checked);e.target.parentElement.classList.toggle('done',e.target.checked);n.html=$('#body').innerHTML;touch()}};
+ $('#title').oninput=e=>{const m=note();if(!m)return;m.title=e.target.value;touch()};
+ $('#body').oninput=()=>{const m=note();if(!m)return;m.html=$('#body').innerHTML;touch()};
+ $('#body').onchange=e=>{if(e.target.type==='checkbox'){e.target.toggleAttribute('checked',e.target.checked);e.target.parentElement.classList.toggle('done',e.target.checked);const m=note();if(!m)return;m.html=$('#body').innerHTML;touch()}};
 }
 function meta(){const n=note();n&&($('#meta').textContent='Edited '+when(n.updated))}
-function touch(){const n=note();n.updated=Date.now();meta();clearTimeout(timer);timer=setTimeout(()=>{save();renderList();renderNbs()},400)}
+function touch(){const n=note();if(!n)return;n.updated=Date.now();meta();clearTimeout(timer);timer=setTimeout(()=>{save();renderList();renderNbs()},400)}
 function fmt(c,b){
  $('#body').focus();
  if(c==='todo')document.execCommand('insertHTML',false,'<div class="todo"><input type="checkbox">&nbsp;</div>');
@@ -303,7 +303,7 @@ async function syncNow(interactive=true){
   const root=((await list("name='Notebooks' and mimeType='application/vnd.google-apps.folder' and trashed=false"))[0]||{}).id||await mkFolder('Notebooks');
   const df=((await list("name='notebooks-data.json' and '"+root+"' in parents and trashed=false"))[0]||{}).id;
   const R=df?await(await g(API+'/files/'+df+'?alt=media')).json():null;
-  const how=(R&&!sy.joined)?await askJoin():'merge';
+  const how=(R&&!sy.joined&&S.pristine)?'cloud':'merge';
   stamp();
   if(R){
    if(how==='cloud'){S.nbs=R.nbs;sy.del=R.del||{};sy.docs=R.docs||{};sy.folders=R.folders||{}}
@@ -318,6 +318,10 @@ async function syncNow(interactive=true){
  busy=false}
 function schedSync(){if(!syncOn()||busy)return;clearTimeout(stimer);stimer=setTimeout(()=>{if(tok&&Date.now()<tokExp)syncNow(false);else setMsg('changes waiting – tap to sync')},5000)}
 addEventListener('online',()=>schedSync());
+addEventListener('storage',e=>{if(e.key!=='nbk1'||!e.newValue)return;try{S=JSON.parse(e.newValue)}catch(x){return}fixSel();refresh()});
+const live=()=>syncOn()&&!busy&&!document.hidden&&tok&&Date.now()<tokExp;
+setInterval(()=>{if(live())syncNow(false)},120000);
+document.addEventListener('visibilitychange',()=>{if(live())syncNow(false)});
 function syncSheet(){
  gsi().catch(()=>{});
  const m=$('#modal'),on=syncOn();
@@ -348,5 +352,5 @@ function modal(title,fields,ok,del,okLabel){
 function all(){theme();renderNbs();$('#nbt').textContent=nb().emoji+' '+nb().name;renderTabs();renderList();renderEd()}
 addEventListener('resize',()=>app.classList.remove('drawer'));
 if(isMob())app.dataset.view='list';
-all();save();
+all();save();window.__ready=true;
 </script><script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script></body></html>
