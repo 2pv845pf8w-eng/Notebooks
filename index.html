@@ -132,11 +132,11 @@ function seed(){
 }
 let S=null;try{S=JSON.parse(localStorage.getItem('nbk1'))}catch(e){}
 if(!S||!S.nbs)S=seed();
-let timer;const save=()=>{try{localStorage.setItem('nbk1',JSON.stringify(S))}catch(e){modal('Storage is full – delete some photos',[],()=>{},null,'OK')}};
+let timer;const save=()=>{try{localStorage.setItem('nbk1',JSON.stringify(S));if(window.schedSync)schedSync()}catch(e){modal('Storage is full – delete some photos',[],()=>{},null,'OK')}};
 const nb=()=>S.nbs.find(n=>n.id===S.nb)||S.nbs[0];
 const sec=()=>nb().secs.find(s=>s.id===S.sec)||nb().secs[0];
 const note=()=>sec()&&sec().notes.find(n=>n.id===S.note);
-const txt=h=>{const d=document.createElement('div');d.innerHTML=h;return d.textContent.trim()};
+const txt=h=>{const d=document.createElement('div');d.innerHTML=h.replace(/<\/(p|li|div|h1|h2|blockquote)>|<br\s*\/?>/gi,' $&');return d.textContent.replace(/\s+/g,' ').trim()};
 const when=t=>{const m=(Date.now()-t)/6e4;return m<2?'Just now':m<60?Math.floor(m)+' min ago':m<1440?Math.floor(m/60)+' h ago':new Date(t).toLocaleDateString(undefined,{day:'numeric',month:'short'})};
 const isMob=()=>innerWidth<760;
 function view(v){app.dataset.view=v;app.classList.remove('drawer')}
@@ -144,7 +144,7 @@ function menu(){isMob()?view('nbs'):app.classList.toggle('drawer')}
 function theme(){app.style.setProperty('--acc',nb().color);document.documentElement.style.setProperty('--acc',nb().color)}
 
 function renderNbs(){
- $('#nbs').innerHTML='<h2>Notebooks</h2>'+S.nbs.map(n=>`<button class="nb ${n.id===S.nb?'on':''}" onclick="pickNb('${n.id}')"><span class="ico" style="background:${n.color}">${n.emoji}</span><span><b>${esc(n.name)}</b><small>${n.secs.reduce((a,s)=>a+s.notes.length,0)} notes</small></span></button>`).join('')+'<button class="add" onclick="newNb()">＋ New notebook</button><button class="add" onclick="cycleTheme()">'+themeLabel()+'</button>';
+ $('#nbs').innerHTML='<h2>Notebooks</h2>'+S.nbs.map(n=>`<button class="nb ${n.id===S.nb?'on':''}" onclick="pickNb('${n.id}')"><span class="ico" style="background:${n.color}">${n.emoji}</span><span><b>${esc(n.name)}</b><small>${n.secs.reduce((a,s)=>a+s.notes.length,0)} notes</small></span></button>`).join('')+'<button class="add" onclick="newNb()">＋ New notebook</button><button class="add" onclick="syncSheet()">'+syncLabel()+'</button><button class="add" onclick="cycleTheme()">'+themeLabel()+'</button>';
 }
 function pickNb(id){S.nb=id;const n=nb();S.sec=n.secs[0]?.id;S.note=n.secs[0]?.notes[0]?.id;$('#q').value='';all();view('list')}
 function renderTabs(){
@@ -208,20 +208,6 @@ function voiceNote(){
  $('#vx').onclick=()=>{keep=false;stopped=true;r.stop()};
  try{r.start()}catch(x){info('Couldn’t start','Please try again.')}
 }
-function mk(t,h){if(!sec())return;const n=N(t,h,0);sec().notes.unshift(n);S.note=n.id;$('#q').value='';$('#modal').classList.remove('show');all();view('edit');save()}
-function tpl(){
- const ds=new Date().toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}),td='<div class="todo"><input type="checkbox">&nbsp;</div>';
- const T=[['📅','Meeting notes','Meeting · '+ds,`<p><b>Date:</b> ${ds}</p><p><b>Attendees:</b> </p><h2>Agenda</h2><ol><li><br></li></ol><h2>Notes</h2><p><br></p><h2>Decisions</h2><ul><li><br></li></ul><h2>Action items</h2>${td}`],
- ['☀️','Daily plan',ds,`<h2>Top 3 today</h2>${td}${td}${td}<h2>Schedule</h2><p><br></p><h2>Notes</h2><p><br></p><h2>End of day</h2><p><i>What went well? What’s for tomorrow?</i></p>`],
- ['🚀','Project plan','New project',`<h1>Project name</h1><p><b>Owner:</b> · <b>Status:</b> </p><h2>Goal</h2><p><br></p><h2>Milestones</h2>${td}${td}<h2>Risks</h2><ul><li><br></li></ul><h2>Next steps</h2>${td}`],
- ['✅','Checklist','Checklist',td+td+td],
- ['📞','Call notes','Call · '+ds,`<p><b>Who:</b> </p><p><b>Date:</b> ${ds}</p><h2>Summary</h2><p><br></p><h2>Follow-ups</h2>${td}`]];
- const m=$('#modal');
- m.innerHTML='<div class="sheet"><h3>New from template</h3>'+T.map((t,i)=>`<button class="nb" data-i="${i}"><span class="ico" style="background:var(--acc)">${t[0]}</span><b>${t[1]}</b></button>`).join('')+'<div class="btns"><button id="tx">Cancel</button></div></div>';
- m.classList.add('show');
- m.querySelectorAll('.nb').forEach(b=>b.onclick=()=>{const t=T[b.dataset.i];mk(t[2],t[3])});
- $('#tx').onclick=()=>m.classList.remove('show');m.onclick=e=>{if(e.target===m)m.classList.remove('show')};
-}
 function pickPhoto(){
  const s=getSelection(),b=$('#body');
  const rg=s.rangeCount&&b.contains(s.anchorNode)?s.getRangeAt(0).cloneRange():null;
@@ -247,6 +233,100 @@ function applyTheme(){const r=document.documentElement;if(TH==='auto')r.removeAt
 function themeLabel(){return{auto:'◐ Appearance: Auto (follows device)',light:'☀️ Appearance: Light',dark:'🌙 Appearance: Dark'}[TH]}
 function cycleTheme(){TH=TH==='auto'?'dark':TH==='dark'?'light':'auto';try{localStorage.setItem('nbtheme',TH)}catch(e){}applyTheme();renderNbs()}
 applyTheme();
+
+/* ---- Google Drive sync ---- */
+const GCID='908667255482-qr20qlbd25v264br8nvflg4039acc306.apps.googleusercontent.com';
+const API='https://www.googleapis.com/drive/v3',UP='https://www.googleapis.com/upload/drive/v3';
+let tok=null,tokExp=0,busy=false,smsg='',stimer;
+const H=x=>{let h=5381;for(let i=0;i<x.length;i++)h=(h*33^x.charCodeAt(i))>>>0;return h};
+const newSync=()=>({on:true,joined:false,snap:{},del:{},docs:{},folders:{},last:0});
+const syncOn=()=>S.sync&&S.sync.on;
+function syncLabel(){return syncOn()?'☁ Drive sync: '+(smsg||(S.sync.last?'synced '+when(S.sync.last):'tap to sync')):'☁ Connect Google Drive'}
+function setMsg(m){smsg=m;renderNbs();const e=$('#sst');if(e)e.textContent=m||(S.sync&&S.sync.last?'Last synced '+when(S.sync.last):'')}
+function gsi(){return new Promise((ok,no)=>{if(window.google&&google.accounts)return ok();const t=document.createElement('script');t.src='https://accounts.google.com/gsi/client';t.onload=ok;t.onerror=()=>no(new Error('Couldn’t reach Google. Check your connection.'));document.head.appendChild(t)})}
+async function ensureTok(interactive){
+ if(tok&&Date.now()<tokExp)return;
+ if(!interactive)throw new Error('signin');
+ if(!(window.google&&google.accounts))await gsi();
+ await new Promise((ok,no)=>{
+  const c=google.accounts.oauth2.initTokenClient({client_id:GCID,scope:'https://www.googleapis.com/auth/drive.file',
+   callback:r=>{if(r.error)return no(new Error(r.error_description||r.error));tok=r.access_token;tokExp=Date.now()+(r.expires_in-120)*1000;ok()},
+   error_callback:e=>no(new Error(e.type==='popup_closed'?'Sign-in was cancelled.':'Sign-in failed ('+(e.type||'unknown')+').'))});
+  c.requestAccessToken({});
+ })}
+async function g(u,o={}){const r=await fetch(u,{...o,headers:{Authorization:'Bearer '+tok,...(o.headers||{})}});if(r.status===401)tok=null;if(!r.ok)throw new Error('Drive error '+r.status);return r}
+const JH={'Content-Type':'application/json'};
+async function list(qs){return(await(await g(API+'/files?fields=files(id,name)&pageSize=20&q='+encodeURIComponent(qs))).json()).files}
+async function mkFolder(name,parent){const b={name,mimeType:'application/vnd.google-apps.folder'};if(parent)b.parents=[parent];return(await(await g(API+'/files?fields=id',{method:'POST',headers:JH,body:JSON.stringify(b)})).json()).id}
+function mp(meta,type,body){const b='nbk'+Math.random().toString(36).slice(2);return{headers:{'Content-Type':'multipart/related; boundary='+b},body:'--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+b+'\r\nContent-Type: '+type+'\r\n\r\n'+body+'\r\n--'+b+'--'}}
+const trash=id=>g(API+'/files/'+id,{method:'PATCH',headers:JH,body:'{"trashed":true}'}).catch(()=>{});
+function docHtml(n){const d=document.createElement('div');d.innerHTML=n.html;
+ d.querySelectorAll('.todo').forEach(t=>{const ck=t.querySelector('input'),p=document.createElement('p');p.textContent=((ck&&ck.checked)||t.classList.contains('done')?'☑ ':'☐ ')+t.textContent.replace(/\u00a0/g,' ').trim();t.replaceWith(p)});
+ return '<html><head><meta charset="utf-8"></head><body><h1>'+esc(n.title||'Untitled')+'</h1>'+d.innerHTML+'</body></html>'}
+function walk(f){S.nbs.forEach(nb=>{f(nb,nb.name+'|'+nb.emoji+'|'+nb.color);nb.secs.forEach(s=>{f(s,s.name+'|'+s.color);s.notes.forEach(n=>f(n,n.title+'|'+n.html+'|'+(n.pinned?1:0)))})})}
+function stamp(){const sy=S.sync,seen={};walk((x,sig)=>{const o=sy.snap[x.id],h=H(sig);x.mt=o&&o.h===h?o.mt:Date.now();seen[x.id]=1});for(const id in sy.snap)if(!seen[id]&&!sy.del[id])sy.del[id]=Date.now()}
+function snapshot(){const sn={};walk((x,sig)=>{sn[x.id]={h:H(sig),mt:x.mt}});S.sync.snap=sn}
+function mergeBy(a,b,del,kids){
+ const m=new Map();a.forEach(x=>m.set(x.id,{...x}));
+ b.forEach(y=>{const x=m.get(y.id);if(!x){m.set(y.id,{...y});return}
+  const o={...((y.mt||0)>(x.mt||0)?y:x)};
+  if(kids)o[kids]=mergeBy(x[kids]||[],y[kids]||[],del,kids==='secs'?'notes':null);
+  m.set(y.id,o)});
+ return[...m.values()].filter(x=>!(del[x.id]>=(x.mt||0)))}
+function fixSel(){if(!S.nbs.length)return;if(!S.nbs.some(n=>n.id===S.nb))S.nb=S.nbs[0].id;const n=nb();if(!n.secs.some(s=>s.id===S.sec))S.sec=n.secs[0]&&n.secs[0].id;if(!note())S.note=sec()&&sec().notes[0]&&sec().notes[0].id}
+function refresh(){theme();renderNbs();$('#nbt').textContent=nb().emoji+' '+nb().name;renderTabs();renderList();const a=document.activeElement;if(!(a&&a.closest&&a.closest('#ed')))renderEd()}
+function askJoin(){return new Promise(ok=>{const m=$('#modal');m.innerHTML='<div class="sheet"><h3>Notes found in your Drive</h3><p>Your Drive already holds a set of notes. What should this device do?</p><div class="btns" style="flex-direction:column;align-items:stretch"><button class="pri" id="j1">Use my Drive notes (replace this device’s)</button><button id="j2">Combine with this device’s notes</button></div></div>';m.classList.add('show');m.onclick=null;$('#j1').onclick=()=>{m.classList.remove('show');ok('cloud')};$('#j2').onclick=()=>{m.classList.remove('show');ok('merge')}})}
+async function exportDocs(root){
+ const sy=S.sync,notes=[],keep={};
+ S.nbs.forEach(nb=>nb.secs.forEach(s=>s.notes.forEach(n=>{notes.push({nb,s,n});keep[n.id]=1})));
+ for(const nb of S.nbs){let f=sy.folders[nb.id];
+  if(!f){f={id:await mkFolder(nb.name,root),name:nb.name};sy.folders[nb.id]=f}
+  else if(f.name!==nb.name){await g(API+'/files/'+f.id,{method:'PATCH',headers:JH,body:JSON.stringify({name:nb.name})}).catch(()=>{});f.name=nb.name}}
+ let i=0;
+ for(const {nb,s,n} of notes){i++;
+  const h=H(nb.name+'|'+s.name+'|'+n.title+'|'+n.html+'|'+(n.pinned?1:0)),d=sy.docs[n.id];
+  if(d&&d.h===h)continue;
+  setMsg('saving docs '+i+'/'+notes.length);
+  const name=s.name+' – '+(n.title||'Untitled'),html=docHtml(n);let id=d&&d.id;
+  if(id){try{await g(UP+'/files/'+id+'?uploadType=multipart&fields=id',{method:'PATCH',...mp({name},'text/html',html)})}catch(e){id=null}}
+  if(!id){const r=await g(UP+'/files?uploadType=multipart&fields=id',{method:'POST',...mp({name,mimeType:'application/vnd.google-apps.document',parents:[sy.folders[nb.id].id]},'text/html',html)});id=(await r.json()).id}
+  sy.docs[n.id]={id,h};save()}
+ for(const k of Object.keys(sy.docs))if(!keep[k]){await trash(sy.docs[k].id);delete sy.docs[k]}
+ for(const k of Object.keys(sy.folders))if(!S.nbs.some(x=>x.id===k)){await trash(sy.folders[k].id);delete sy.folders[k]}}
+async function syncNow(interactive=true){
+ if(busy||!syncOn())return;
+ if(!navigator.onLine){setMsg('offline – will sync when back online');return}
+ busy=true;setMsg('syncing…');
+ try{
+  await ensureTok(interactive);
+  const sy=S.sync;
+  const root=((await list("name='Notebooks' and mimeType='application/vnd.google-apps.folder' and trashed=false"))[0]||{}).id||await mkFolder('Notebooks');
+  const df=((await list("name='notebooks-data.json' and '"+root+"' in parents and trashed=false"))[0]||{}).id;
+  const R=df?await(await g(API+'/files/'+df+'?alt=media')).json():null;
+  const how=(R&&!sy.joined)?await askJoin():'merge';
+  stamp();
+  if(R){
+   if(how==='cloud'){S.nbs=R.nbs;sy.del=R.del||{};sy.docs=R.docs||{};sy.folders=R.folders||{}}
+   else{const del={...(R.del||{}),...sy.del};S.nbs=mergeBy(S.nbs,R.nbs||[],del,'secs');sy.del=del;sy.docs={...(R.docs||{}),...sy.docs};sy.folders={...(R.folders||{}),...sy.folders}}}
+  sy.joined=true;fixSel();snapshot();save();refresh();
+  await exportDocs(root);
+  const body=JSON.stringify({v:1,nbs:S.nbs,del:sy.del,docs:sy.docs,folders:sy.folders});
+  if(df)await g(UP+'/files/'+df+'?uploadType=media',{method:'PATCH',headers:JH,body});
+  else await g(UP+'/files?uploadType=multipart',{method:'POST',...mp({name:'notebooks-data.json',parents:[root]},'application/json',body)});
+  sy.last=Date.now();save();setMsg('');
+ }catch(e){setMsg(e.message==='signin'?'tap to sign in':/401/.test(e.message)?'session expired – tap to sync':e instanceof TypeError?'offline – will retry':e.message)}
+ busy=false}
+function schedSync(){if(!syncOn()||busy)return;clearTimeout(stimer);stimer=setTimeout(()=>{if(tok&&Date.now()<tokExp)syncNow(false);else setMsg('changes waiting – tap to sync')},5000)}
+addEventListener('online',()=>schedSync());
+function syncSheet(){
+ gsi().catch(()=>{});
+ const m=$('#modal'),on=syncOn();
+ m.innerHTML='<div class="sheet"><h3>☁ Google Drive sync</h3><p id="sst" style="color:var(--mute)">'+(on?(smsg||(S.sync.last?'Last synced '+when(S.sync.last):'Not synced yet')):'Saves your notes as Google Docs in a “Notebooks” folder in your Drive and keeps your devices in step.')+'</p><div class="btns">'+(on?'<button class="del" id="so">Turn off</button>':'')+'<button id="sc">Close</button><button class="pri" id="sg">'+(on?'Sync now':'Connect')+'</button></div></div>';
+ m.classList.add('show');m.onclick=e=>{if(e.target===m)m.classList.remove('show')};
+ $('#sc').onclick=()=>m.classList.remove('show');
+ $('#sg').onclick=()=>{if(!on)S.sync=newSync();syncNow(true)};
+ if(on)$('#so').onclick=()=>{try{google.accounts.oauth2.revoke(tok)}catch(e){}tok=null;S.sync=null;save();smsg='';m.classList.remove('show');renderNbs()};
+}
 function pin(){const n=note();n.pinned=!n.pinned;save();all()}
 function delNote(){modal('Delete this note?',[],()=>{const s=sec();s.notes=s.notes.filter(x=>x.id!==S.note);S.note=sorted(s.notes)[0]?.id;save();all();view('list')},null,'Delete')}
 function newNb(){modal('New notebook',[{k:'name',label:'Notebook name'},{k:'emoji',emoji:1,v:EMO[0]},{k:'color',color:1,v:COLORS[5]}],v=>{const n={id:uid(),name:v.name||'Untitled',emoji:v.emoji,color:v.color,secs:[{id:uid(),name:'General',color:v.color,notes:[]}]};S.nbs.push(n);pickNb(n.id);save()})}
