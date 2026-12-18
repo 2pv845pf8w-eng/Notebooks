@@ -164,7 +164,7 @@ const TB=[['H1','h1','block'],['H2','h2','block'],['B','bold'],['<i>I</i>','ital
 function renderEd(){
  const n=note();
  if(!n){$('#ed').innerHTML='<div class="ph"><div><span>🗒️</span>Select or create a note</div></div>';return}
- $('#ed').innerHTML=`<div class="eh"><button class="ib back" onclick="view('list')" aria-label="Back">‹</button><span id="crumb">${esc(nb().name)} › ${esc(sec().name)}</span><button class="ib" onclick="pin()" title="Pin">${n.pinned?'📌':'📍'}</button><button class="ib" onclick="delNote()" title="Delete">🗑</button></div>
+ $('#ed').innerHTML=`<div class="eh"><button class="ib back" onclick="view('list')" aria-label="Back">‹</button><button class="ib" id="crumb" style="width:auto;flex:1;text-align:left;padding:0 6px;font:inherit;color:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" onclick="moveNote()" title="Move note" aria-label="Move note">${esc(nb().name)} › ${esc(sec().name)} ▾</button><button class="ib" id="cpb" onclick="copyNote()" title="Copy note as text" aria-label="Copy note as text">📋</button><button class="ib" onclick="pin()" title="Pin">${n.pinned?'📌':'📍'}</button><button class="ib" onclick="delNote()" title="Delete">🗑</button></div>
  <div id="tb">${TB.map(t=>t==='|'?'<div class="sep"></div>':`<button onmousedown="event.preventDefault()" onclick="fmt('${t[1]}','${t[2]||''}')">${t[0]}</button>`).join('')}<div class="sep"></div>${['#ffe58a','#b8f2d0','#ffc9d9','#c7dcff'].map(c=>`<button class="sw" style="background:${c}" onmousedown="event.preventDefault()" onclick="document.execCommand('hiliteColor',false,'${c}')"></button>`).join('')}</div>
  <div id="scroll"><input id="title" placeholder="Title" value="${esc(n.title)}"><div id="meta"></div><div id="body" contenteditable="true"></div></div>`;
  $('#body').innerHTML=n.html;meta();
@@ -244,16 +244,20 @@ const syncOn=()=>S.sync&&S.sync.on;
 function syncLabel(){return syncOn()?'☁ Drive sync: '+(smsg||(S.sync.last?'synced '+when(S.sync.last):'tap to sync')):'☁ Connect Google Drive'}
 function setMsg(m){smsg=m;renderNbs();const e=$('#sst');if(e)e.textContent=m||(S.sync&&S.sync.last?'Last synced '+when(S.sync.last):'')}
 function gsi(){return new Promise((ok,no)=>{if(window.google&&google.accounts)return ok();const t=document.createElement('script');t.src='https://accounts.google.com/gsi/client';t.onload=ok;t.onerror=()=>no(new Error('Couldn’t reach Google. Check your connection.'));document.head.appendChild(t)})}
-async function ensureTok(interactive){
+async function ensureTok(interactive,quiet){
  if(tok&&Date.now()<tokExp)return;
  if(!interactive)throw new Error('signin');
  if(!(window.google&&google.accounts))await gsi();
+ const sy=S.sync||{},again=!!(sy.joined||sy.hint);
  await new Promise((ok,no)=>{
   const c=google.accounts.oauth2.initTokenClient({client_id:GCID,scope:'https://www.googleapis.com/auth/drive.file',
-   callback:r=>{if(r.error)return no(new Error(r.error_description||r.error));tok=r.access_token;tokExp=Date.now()+(r.expires_in-120)*1000;ok()},
-   error_callback:e=>no(new Error(e.type==='popup_closed'?'Sign-in was cancelled.':'Sign-in failed ('+(e.type||'unknown')+').'))});
-  c.requestAccessToken({});
- })}
+   callback:r=>{if(r.error)return no(new Error(quiet?'signin':(r.error_description||r.error)));tok=r.access_token;tokExp=Date.now()+(r.expires_in-120)*1000;ok()},
+   error_callback:e=>no(new Error(quiet?'signin':e.type==='popup_closed'?'Sign-in was cancelled.':'Sign-in failed ('+(e.type||'unknown')+').'))});
+  const o={};if(again)o.prompt='';if(sy.hint)o.login_hint=sy.hint;
+  c.requestAccessToken(o);
+ });
+ if(S.sync&&!S.sync.hint){try{const u=await(await g(API+'/about?fields=user(emailAddress)')).json();if(u.user&&u.user.emailAddress){S.sync.hint=u.user.emailAddress;save()}}catch(e){}}
+}
 async function g(u,o={}){const r=await fetch(u,{...o,headers:{Authorization:'Bearer '+tok,...(o.headers||{})}});if(r.status===401)tok=null;if(!r.ok)throw new Error('Drive error '+r.status);return r}
 const JH={'Content-Type':'application/json'};
 async function list(qs){return(await(await g(API+'/files?fields=files(id,name)&pageSize=20&q='+encodeURIComponent(qs))).json()).files}
@@ -293,12 +297,12 @@ async function exportDocs(root){
   sy.docs[n.id]={id,h};save()}
  for(const k of Object.keys(sy.docs))if(!keep[k]){await trash(sy.docs[k].id);delete sy.docs[k]}
  for(const k of Object.keys(sy.folders))if(!S.nbs.some(x=>x.id===k)){await trash(sy.folders[k].id);delete sy.folders[k]}}
-async function syncNow(interactive=true){
+async function syncNow(interactive=true,quiet=false){
  if(busy||!syncOn())return;
  if(!navigator.onLine){setMsg('offline – will sync when back online');return}
  busy=true;setMsg('syncing…');
  try{
-  await ensureTok(interactive);
+  await ensureTok(interactive,quiet);
   const sy=S.sync;
   const root=((await list("name='Notebooks' and mimeType='application/vnd.google-apps.folder' and trashed=false"))[0]||{}).id||await mkFolder('Notebooks');
   const df=((await list("name='notebooks-data.json' and '"+root+"' in parents and trashed=false"))[0]||{}).id;
@@ -314,7 +318,7 @@ async function syncNow(interactive=true){
   if(df)await g(UP+'/files/'+df+'?uploadType=media',{method:'PATCH',headers:JH,body});
   else await g(UP+'/files?uploadType=multipart',{method:'POST',...mp({name:'notebooks-data.json',parents:[root]},'application/json',body)});
   sy.last=Date.now();save();setMsg('');
- }catch(e){setMsg(e.message==='signin'?'tap to sign in':/401/.test(e.message)?'session expired – tap to sync':e instanceof TypeError?'offline – will retry':e.message)}
+ }catch(e){setMsg(e.message==='signin'?(quiet?'tap to sync':'tap to sign in'):/401/.test(e.message)?'session expired – tap to sync':e instanceof TypeError?'offline – will retry':e.message)}
  busy=false}
 function schedSync(){if(!syncOn()||busy)return;clearTimeout(stimer);stimer=setTimeout(()=>{if(tok&&Date.now()<tokExp)syncNow(false);else setMsg('changes waiting – tap to sync')},5000)}
 addEventListener('online',()=>schedSync());
@@ -322,6 +326,10 @@ addEventListener('storage',e=>{if(e.key!=='nbk1'||!e.newValue)return;try{S=JSON.
 const live=()=>syncOn()&&!busy&&!document.hidden&&tok&&Date.now()<tokExp;
 setInterval(()=>{if(live())syncNow(false)},120000);
 document.addEventListener('visibilitychange',()=>{if(live())syncNow(false)});
+let lastQ=0;
+['pointerdown','keydown'].forEach(ev=>addEventListener(ev,()=>{
+ if(!syncOn()||busy||!S.sync.joined||(tok&&Date.now()<tokExp)||Date.now()-lastQ<60000||!navigator.onLine)return;
+ lastQ=Date.now();syncNow(true,true)},{passive:true}));
 function syncSheet(){
  gsi().catch(()=>{});
  const m=$('#modal'),on=syncOn();
@@ -330,6 +338,43 @@ function syncSheet(){
  $('#sc').onclick=()=>m.classList.remove('show');
  $('#sg').onclick=()=>{if(!on)S.sync=newSync();syncNow(true)};
  if(on)$('#so').onclick=()=>{try{google.accounts.oauth2.revoke(tok)}catch(e){}tok=null;S.sync=null;save();smsg='';m.classList.remove('show');renderNbs()};
+}
+
+function noteText(n){
+ const d=document.createElement('div');d.innerHTML=n.html;
+ d.querySelectorAll('img').forEach(i=>i.replaceWith(document.createTextNode('[photo]')));
+ d.querySelectorAll('.todo').forEach(t=>{const ck=t.querySelector('input'),done=(ck&&ck.checked)||t.classList.contains('done');const x=document.createElement('div');x.textContent=(done?'[x] ':'[ ] ')+t.textContent.replace(/ /g,' ').trim();t.replaceWith(x)});
+ d.querySelectorAll('ol').forEach(o=>[...o.children].forEach((li,i)=>li.prepend((i+1)+'. ')));
+ d.querySelectorAll('ul').forEach(u=>[...u.children].forEach(li=>li.prepend('- ')));
+ d.querySelectorAll('hr').forEach(h=>h.replaceWith(document.createTextNode('---')));
+ d.querySelectorAll('br').forEach(b=>b.replaceWith(document.createTextNode('\n')));
+ const out=[];
+ (function walk(el){[...el.childNodes].forEach(c=>{
+  if(c.nodeType===3){if(c.textContent.trim())out.push(c.textContent.replace(/\s+/g,' ').trim());return}
+  if(c.nodeType!==1)return;
+  if(/^(P|DIV|LI|H1|H2|BLOCKQUOTE)$/.test(c.tagName)&&!c.querySelector('p,div,li,h1,h2,blockquote')){const t=c.textContent.replace(/\s+/g,' ').trim();if(t)out.push(t)}
+  else walk(c)})})(d);
+ return (n.title||'Untitled')+'\n\n'+out.join('\n');
+}
+async function copyNote(){
+ const n=note();if(!n)return;const t=noteText(n);let ok=false;
+ try{await navigator.clipboard.writeText(t);ok=true}catch(e){}
+ if(!ok){try{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(a);a.focus();a.select();ok=document.execCommand('copy');a.remove()}catch(e){}}
+ const b=$('#cpb');if(b){b.textContent=ok?'✅':'⚠️';setTimeout(()=>{const c=$('#cpb');if(c)c.textContent='📋'},1500)}
+ if(!ok){const m=$('#modal');m.innerHTML='<div class="sheet"><h3>Couldn’t copy automatically</h3><p>Select the text below and copy it.</p><div class="vt" id="cptx"></div><div class="btns"><button class="pri" id="cpok">Done</button></div></div>';$('#cptx').textContent=t;m.classList.add('show');$('#cpok').onclick=()=>m.classList.remove('show')}
+}
+function moveNote(){
+ const n=note();if(!n)return;
+ const m=$('#modal'),sel='width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:inherit;font-size:16px;margin:4px 0 12px';
+ m.innerHTML='<div class="sheet"><h3>Move this note</h3><label>Notebook</label><select id="mvn" style="'+sel+'">'+S.nbs.map(b=>'<option value="'+b.id+'"'+(b.id===S.nb?' selected':'')+'>'+esc(b.emoji+' '+b.name)+'</option>').join('')+'</select><label>Section</label><select id="mvs" style="'+sel+'"></select><div class="btns"><button id="mvc">Cancel</button><button class="pri" id="mvg">Move</button></div></div>';
+ const fill=()=>{const b=S.nbs.find(x=>x.id===$('#mvn').value);$('#mvs').innerHTML=b.secs.map(x=>'<option value="'+x.id+'"'+(x.id===S.sec&&b.id===S.nb?' selected':'')+'>'+esc(x.name)+'</option>').join('')};
+ fill();$('#mvn').onchange=fill;m.classList.add('show');m.onclick=e=>{if(e.target===m)m.classList.remove('show')};
+ $('#mvc').onclick=()=>m.classList.remove('show');
+ $('#mvg').onclick=()=>{const b=S.nbs.find(x=>x.id===$('#mvn').value),t=b&&b.secs.find(x=>x.id===$('#mvs').value);m.classList.remove('show');
+  if(!t||t.id===sec().id)return;
+  const from=sec();from.notes=from.notes.filter(x=>x.id!==n.id);
+  const c={...n,id:uid(),updated:Date.now()};delete c.mt;t.notes.push(c);
+  S.nb=b.id;S.sec=t.id;S.note=c.id;save();all();if(typeof schedSync==='function')schedSync()}
 }
 function pin(){const n=note();n.pinned=!n.pinned;save();all()}
 function delNote(){modal('Delete this note?',[],()=>{const s=sec();s.notes=s.notes.filter(x=>x.id!==S.note);S.note=sorted(s.notes)[0]?.id;save();all();view('list')},null,'Delete')}
