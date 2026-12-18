@@ -144,7 +144,7 @@ function menu(){isMob()?view('nbs'):app.classList.toggle('drawer')}
 function theme(){app.style.setProperty('--acc',nb().color);document.documentElement.style.setProperty('--acc',nb().color)}
 
 function renderNbs(){
- $('#nbs').innerHTML='<h2>Notebooks</h2>'+S.nbs.map(n=>`<button class="nb ${n.id===S.nb?'on':''}" onclick="pickNb('${n.id}')"><span class="ico" style="background:${n.color}">${n.emoji}</span><span><b>${esc(n.name)}</b><small>${n.secs.reduce((a,s)=>a+s.notes.length,0)} notes</small></span></button>`).join('')+'<button class="add" onclick="newNb()">＋ New notebook</button><button class="add" onclick="syncSheet()">'+syncLabel()+'</button><button class="add" onclick="cycleTheme()">'+themeLabel()+'</button>';
+ $('#nbs').innerHTML='<h2>Notebooks</h2>'+S.nbs.map(n=>`<button class="nb ${n.id===S.nb?'on':''}" onclick="pickNb('${n.id}')"><span class="ico" style="background:${n.color}">${n.emoji}</span><span><b>${esc(n.name)}</b><small>${n.secs.reduce((a,s)=>a+s.notes.length,0)} notes</small></span></button>`).join('')+'<button class="add" onclick="newNb()">＋ New notebook</button><button class="add" onclick="syncTap()">'+syncLabel()+'</button>'+(syncOn()?'<button class="add" style="font-size:12px;opacity:.7" onclick="syncSheet()">⚙ Sync settings</button>':'')+'<button class="add" onclick="cycleTheme()">'+themeLabel()+'</button>';
 }
 function pickNb(id){S.nb=id;const n=nb();S.sec=n.secs[0]?.id;S.note=n.secs[0]?.notes[0]?.id;$('#q').value='';all();view('list')}
 function renderTabs(){
@@ -330,6 +330,7 @@ let lastQ=0;
 ['pointerdown','keydown'].forEach(ev=>addEventListener(ev,()=>{
  if(!syncOn()||busy||!S.sync.joined||(tok&&Date.now()<tokExp)||Date.now()-lastQ<60000||!navigator.onLine)return;
  lastQ=Date.now();syncNow(true,true)},{passive:true}));
+function syncTap(){if(syncOn()){if(!busy)syncNow(true)}else syncSheet()}
 function syncSheet(){
  gsi().catch(()=>{});
  const m=$('#modal'),on=syncOn();
